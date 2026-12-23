@@ -1,0 +1,45 @@
+schemaVersion: "0.2.0"
+name: triage-prioritize-demo
+description: Gold-standard factory modeled on fullsend-ai/agents — triage (sufficiency + dedupe) → RICE prioritize → implement → review, with foreman orchestration.
+repositories:
+  - owner: acme
+    name: demo
+workerDefaults:
+  model: gpt-4o
+  runner: small
+blueprint:
+  worker: foreman
+  start:
+    to: triage
+  stages:
+    triage:
+      worker: foreman
+      prompt: Assess incoming work item sufficiency, search for duplicates, and apply control labels (status/kind/priority). Only promote items with clear intent and no duplicate.
+      to:
+        - stage: prioritize
+          when: "Item is sufficient and unique (triage: ready-to-code)"
+        - stage: handoff
+          when: "Needs more info or is duplicate (triage: needs-info)"
+    prioritize:
+      worker: foreman
+      prompt: Score the prioritized backlog using RICE (Reach × Impact × Confidence / Effort) and emit riceScore. Recommend ordering and whether to proceed.
+      to:
+        - stage: implement
+          when: RICE score ≥ 6 or explicit approval to proceed
+        - stage: handoff
+          when: RICE score < 6 — defer with rationale
+    implement:
+      worker: implementer
+      prompt: Implement the approved change following repo conventions, add tests, run linters, and open a PR.
+      gates:
+        code_review:
+          when: PR is opened and CI is green
+          prompt: Review correctness, security, UX, style, docs-currency, and cross-repo contracts across 6 dimensions (see fullsend skills/code-review). Only approve if all dimensions pass.
+          outputs: "'approved' or 'revise' with findings"
+      to:
+        - stage: handoff
+          when: Approved or revise completed
+    handoff:
+      worker: foreman
+      prompt: Summarize outcome, link PR/issue, and record retro notes for autonomy analysis.
+      to: end

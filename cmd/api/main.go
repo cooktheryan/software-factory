@@ -126,13 +126,13 @@ func handleList(c ctrlclient.Client) http.HandlerFunc {
 			return
 		}
 		type summary struct {
-			Name              string            `json:"name"`
-			DisplayName       string            `json:"displayName,omitempty"`
-			Phase             string            `json:"phase"`
-			Conditions        interface{}       `json:"conditions"`
-			Components        interface{}       `json:"components"`
-			CreationTimestamp metav1.Time       `json:"creationTimestamp"`
-			UID               string            `json:"uid"`
+			Name              string      `json:"name"`
+			DisplayName       string      `json:"displayName,omitempty"`
+			Phase             string      `json:"phase"`
+			Conditions        interface{} `json:"conditions"`
+			Components        interface{} `json:"components"`
+			CreationTimestamp metav1.Time `json:"creationTimestamp"`
+			UID               string      `json:"uid"`
 		}
 		items := make([]summary, 0, len(list.Items))
 		for _, f := range list.Items {
@@ -187,7 +187,7 @@ func handleCreate(c ctrlclient.Client) http.HandlerFunc {
 		}
 		f := factoryv1alpha1.Factory{
 			ObjectMeta: metav1.ObjectMeta{Name: req.Name, Namespace: ns},
-			Spec: factoryv1alpha1.FactorySpec{DisplayName: req.DisplayName, Source: factoryv1alpha1.FactorySource{Inline: &factoryv1alpha1.InlineSource{Files: req.Files}}},
+			Spec:       factoryv1alpha1.FactorySpec{DisplayName: req.DisplayName, Source: factoryv1alpha1.FactorySource{Inline: &factoryv1alpha1.InlineSource{Files: req.Files}}},
 		}
 		if err := c.Create(r.Context(), &f); err != nil {
 			http.Error(w, err.Error(), 500)

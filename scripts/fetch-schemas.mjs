@@ -1,5 +1,4 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
 const base = 'https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas';
 const files = ['factory.schema.json','worker.schema.json','runner.schema.json','automation.schema.json','webhook.schema.json','common.schema.json','import.schema.json','scorer.schema.json','benchmark.schema.json'];
 await mkdir('schemas', { recursive: true });

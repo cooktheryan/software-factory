@@ -70,6 +70,32 @@ spec:
                         url: { type: string }
                         ref: { type: string }
                         path: { type: string }
+                space: { type: string }
+                intent:
+                  type: object
+                  properties:
+                    uuid: { type: string }
+                    dirName: { type: string }
+                    scope: { type: string }
+                    repos: { type: array, items: { type: string } }
+                guardPolicy: { type: string, enum: [strict, relaxed, off] }
+                rules: { type: array, items: { type: string } }
+                sensors:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      stage: { type: string }
+                      sensor: { type: string }
+                      blocking: { type: boolean }
+                    required: [stage, sensor]
+                knowledgeConfigMapRef:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    namespace: { type: string }
+                    key: { type: string }
+                  required: [name]
                 factorySpec:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
@@ -87,7 +113,7 @@ spec:
                       message: { type: string }
                       lastTransitionTime: { type: string, format: date-time }
                     required: [type, status]
-                phase: { type: string, enum: [Pending, Validating, Ready, Failed] }
+                phase: { type: string, enum: [Pending, Validating, Planned, Building, Gating, Ready, Failed] }
                 observedGeneration: { type: integer, format: int64 }
                 factoryHash: { type: string }
                 components:
@@ -127,6 +153,19 @@ spec:
                           when: { type: string }
                           isConditional: { type: boolean }
                         required: [id, source, target, isConditional]
+                space: { type: string }
+                intent:
+                  type: object
+                  properties:
+                    uuid: { type: string }
+                    dirName: { type: string }
+                    scope: { type: string }
+                verificationGates:
+                  type: object
+                  properties:
+                    gate1: { type: object, properties: { state: { type: string }, reason: { type: string }, checked: { type: string } } }
+                    gate2: { type: object, properties: { state: { type: string }, reason: { type: string }, checked: { type: string } } }
+                    gate3: { type: object, properties: { state: { type: string }, reason: { type: string }, checked: { type: string } } }
                 validationErrors:
                   type: array
                   items:

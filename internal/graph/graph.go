@@ -53,6 +53,11 @@ func DeriveFromFiles(files map[string]string) *factoryv1alpha1.BlueprintGraph {
 		if _, hasNested := st["stages"]; hasNested {
 			typ = "scope"
 		}
+		// Aidlc 5-phase grouping: stages may declare x-phase (spec-compliant ^x- extension)
+		// for lane coloring — e.g. x-phase: construction → label "construction: <name>".
+		if xp, ok := st["x-phase"].(string); ok && strings.TrimSpace(xp) != "" && label == name {
+			label = fmt.Sprintf("%s: %s", xp, name)
+		}
 		nodes = append(nodes, factoryv1alpha1.GraphNode{ID: name, Label: label, Type: typ, Worker: worker, Gates: gates})
 	}
 	nodes = append(nodes, factoryv1alpha1.GraphNode{ID: "end", Label: "End", Type: "end"})

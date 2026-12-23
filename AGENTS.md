@@ -15,8 +15,9 @@ Brainstorm: `specs/001-factory-mvp/brainstorm.md`
 
 ## Status
 
-- Phase 0 scaffolded: brainstorm/spec/plan + frontend shell (Overview/Factories/Import/Detail with Blueprint graph) + CRD + API stub + operator skeleton.
-- Next: `npm ci && npm run build` smoke, wire js-yaml + AJV validation, fetch schemas, implement CRUD + graph, then deploy to emerg `software-factory` namespace.
+- Phase 0 scaffolded: brainstorm/spec/plan + `specs/001-factory-mvp/tasks.md` (fullsend gold tasks 1–3) + frontend shell + CRD + API/operator skeleton.
+- Phase 1 tasks 1–3 done (2026-12-23): `Makefile:fetch-schemas` + `src/lib/factory/{validate,invariants,graph}.ts` (SPEC §5 + 6-dim review) + `internal/{validation,graph}/` (Go embed + cycle/reachability + foreman uniqueness) + `examples/triage-prioritize/` (fullsend triage/prioritize RICE foreman). `go vet`/`npm build` parity via `Makefile:lint/vet/test/cover/check-patch-coverage`.
+- Next: `make test && make check-patch-coverage` (80% target/75% floor per `fullsend/skills/check-patch-coverage`), wire AJV `schemas/*.schema.json` live in `src/lib/factory/validate.ts`, implement K8s CRUD in `cmd/api`/`cmd/operator`, then `deploy/deploy.sh software-factory` to emerg.
 
 ## Reference
 

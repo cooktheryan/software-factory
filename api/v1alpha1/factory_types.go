@@ -1,6 +1,13 @@
+//go:generate go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.17.2 object paths=./...
+
+// Package v1alpha1 contains the Factory and FactoryRun CRD types.
+// +kubebuilder:object:generate=true
+// +groupName=factory.openfactory.dev
 package v1alpha1
 
 import (
+	"encoding/json"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -13,12 +20,13 @@ var (
 )
 
 func addKnownTypes(s *runtime.Scheme) error {
-	s.AddKnownTypes(SchemeGroupVersion, &Factory{}, &FactoryList{})
+	s.AddKnownTypes(SchemeGroupVersion, &Factory{}, &FactoryList{}, &FactoryRun{}, &FactoryRunList{})
 	metav1.AddToGroupVersion(s, SchemeGroupVersion)
 	return nil
 }
 
 // Factory is the single CRD that holds an Open Factory Spec tree.
+// +kubebuilder:object:root=true
 type Factory struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
@@ -30,8 +38,34 @@ type FactorySpec struct {
 	DisplayName string        `json:"displayName,omitempty"`
 	Description string        `json:"description,omitempty"`
 	Source      FactorySource `json:"source"`
+	// Space groups factories by team/area, mirroring aidlc spaces/<space>/.
+	Space string `json:"space,omitempty"`
+	// Intent ties Factory to one run identity (aidlc intent: uuid + dirName + scope).
+	Intent *FactoryIntent `json:"intent,omitempty"`
+	// GuardPolicy controls re-approval on edits: strict reopens Plan Approval, relaxed continues with warning, off disables.
+	// +kubebuilder:validation:Enum=strict;relaxed;off
+	GuardPolicy string `json:"guardPolicy,omitempty"`
+	// Rules are standing decisions injected into every run (aidlc memory/org.md style).
+	Rules []string `json:"rules,omitempty"`
+	// Sensors are deterministic checks bound to stages (aidlc sensors/).
+	Sensors []SensorConfig `json:"sensors,omitempty"`
+	// KnowledgeConfigMapRef mounts team knowledge (aidlc knowledge/) into runners.
+	KnowledgeConfigMapRef *ConfigMapRef `json:"knowledgeConfigMapRef,omitempty"`
 	// FactorySpec holds the parsed factory.yaml for convenience (optional, server-derived).
-	FactorySpecRaw map[string]interface{} `json:"factorySpec,omitempty"`
+	FactorySpecRaw json.RawMessage `json:"factorySpec,omitempty"`
+}
+
+type FactoryIntent struct {
+	UUID    string   `json:"uuid,omitempty"`
+	DirName string   `json:"dirName,omitempty"`
+	Scope   string   `json:"scope,omitempty"`
+	Repos   []string `json:"repos,omitempty"`
+}
+
+type SensorConfig struct {
+	Stage    string `json:"stage"`
+	Sensor   string `json:"sensor"`
+	Blocking bool   `json:"blocking,omitempty"`
 }
 
 type FactorySource struct {
@@ -56,14 +90,48 @@ type GitSource struct {
 	Path string `json:"path,omitempty"`
 }
 
+type FactoryPhase string
+
+const (
+	FactoryPhasePending    FactoryPhase = "Pending"
+	FactoryPhaseValidating FactoryPhase = "Validating"
+	FactoryPhasePlanned    FactoryPhase = "Planned"
+	FactoryPhaseBuilding   FactoryPhase = "Building"
+	FactoryPhaseGating     FactoryPhase = "Gating"
+	FactoryPhaseReady      FactoryPhase = "Ready"
+	FactoryPhaseFailed     FactoryPhase = "Failed"
+)
+
 type FactoryStatus struct {
-	Conditions       []metav1.Condition `json:"conditions,omitempty"`
-	Phase            string             `json:"phase,omitempty"`
-	ObservedGeneration int64            `json:"observedGeneration,omitempty"`
-	FactoryHash      string             `json:"factoryHash,omitempty"`
-	Components       Components         `json:"components,omitempty"`
-	BlueprintGraph   *BlueprintGraph    `json:"blueprintGraph,omitempty"`
-	ValidationErrors []ValidationError  `json:"validationErrors,omitempty"`
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// +kubebuilder:validation:Enum=Pending;Validating;Planned;Building;Gating;Ready;Failed
+	Phase              string             `json:"phase,omitempty"`
+	ObservedGeneration int64              `json:"observedGeneration,omitempty"`
+	FactoryHash        string             `json:"factoryHash,omitempty"`
+	Components         Components         `json:"components,omitempty"`
+	BlueprintGraph     *BlueprintGraph    `json:"blueprintGraph,omitempty"`
+	ValidationErrors   []ValidationError  `json:"validationErrors,omitempty"`
+	Space              string             `json:"space,omitempty"`
+	Intent             *IntentStatus      `json:"intent,omitempty"`
+	VerificationGates  *VerificationGates `json:"verificationGates,omitempty"`
+}
+
+type IntentStatus struct {
+	UUID    string `json:"uuid,omitempty"`
+	DirName string `json:"dirName,omitempty"`
+	Scope   string `json:"scope,omitempty"`
+}
+
+type VerificationGates struct {
+	Gate1 GateStatus `json:"gate1,omitempty"`
+	Gate2 GateStatus `json:"gate2,omitempty"`
+	Gate3 GateStatus `json:"gate3,omitempty"`
+}
+
+type GateStatus struct {
+	State   string `json:"state,omitempty"` // pending|passed|failed
+	Reason  string `json:"reason,omitempty"`
+	Checked string `json:"checked,omitempty"`
 }
 
 type Components struct {
@@ -105,12 +173,52 @@ type ValidationError struct {
 	SchemaRef string `json:"schemaRef,omitempty"`
 }
 
+// FactoryList contains a list of Factory.
+// +kubebuilder:object:root=true
 type FactoryList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []Factory `json:"items"`
 }
 
-func (f *Factory) DeepCopyObject() runtime.Object       { c := *f; return &c }
-func (f *FactoryList) DeepCopyObject() runtime.Object { c := *f; return &c }
-func (f *Factory) DeepCopy() *Factory { c := *f; return &c }
+// FactoryRun tracks one execution of a Factory (spaces/intents/audit, Lift 3).
+// +kubebuilder:object:root=true
+type FactoryRun struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              FactoryRunSpec   `json:"spec"`
+	Status            FactoryRunStatus `json:"status,omitempty"`
+}
+type FactoryRunSpec struct {
+	FactoryRef  string         `json:"factoryRef"`
+	Space       string         `json:"space,omitempty"`
+	Intent      *FactoryIntent `json:"intent,omitempty"`
+	PVC         string         `json:"pvc,omitempty"`
+	GuardPolicy string         `json:"guardPolicy,omitempty"`
+}
+type FactoryRunStatus struct {
+	Phase             FactoryRunPhase    `json:"phase,omitempty"`
+	Conditions        []metav1.Condition `json:"conditions,omitempty"`
+	Intent            *IntentStatus      `json:"intent,omitempty"`
+	VerificationGates *VerificationGates `json:"verificationGates,omitempty"`
+}
+
+// FactoryRunPhase is the lifecycle phase of one Factory execution.
+// +kubebuilder:validation:Enum=Pending;Running;Gating;Succeeded;Failed
+type FactoryRunPhase string
+
+const (
+	FactoryRunPhasePending   FactoryRunPhase = "Pending"
+	FactoryRunPhaseRunning   FactoryRunPhase = "Running"
+	FactoryRunPhaseGating    FactoryRunPhase = "Gating"
+	FactoryRunPhaseSucceeded FactoryRunPhase = "Succeeded"
+	FactoryRunPhaseFailed    FactoryRunPhase = "Failed"
+)
+
+// FactoryRunList contains a list of FactoryRun.
+// +kubebuilder:object:root=true
+type FactoryRunList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []FactoryRun `json:"items"`
+}

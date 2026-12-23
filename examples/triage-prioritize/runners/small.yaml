@@ -1,0 +1,10 @@
+platform:
+  os: linux
+  linux:
+    dockerImage: ghcr.io/fullsend-ai/sandbox:code-latest
+setupCommands:
+  - mise install
+  - pip install -e .
+instanceShape:
+  vcpus: 2
+  memoryGb: 4

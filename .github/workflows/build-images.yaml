@@ -1,0 +1,191 @@
+name: Build and Push Images
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "specs/**"
+      - "docs/**"
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+# One build per ref; cancel superseded PR runs.
+concurrency:
+  group: build-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: quay.io
+  UI_IMAGE: quay.io/rcook/software-factory
+  API_IMAGE: quay.io/rcook/software-factory-api
+  OPERATOR_IMAGE: quay.io/rcook/software-factory-operator
+
+jobs:
+  build-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      primary_tag: ${{ steps.primary.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to Quay.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_ROBOT_TOKEN }}
+
+      - name: Extract metadata (UI)
+        id: meta-ui
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ${{ env.UI_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+
+      - name: Resolve primary tag (UI)
+        id: primary
+        env:
+          TAGS: ${{ steps.meta-ui.outputs.tags }}
+        run: echo "tag=$(echo "$TAGS" | head -n1 | cut -d: -f2-)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push UI
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./Containerfile
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta-ui.outputs.tags }}
+          labels: ${{ steps.meta-ui.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+  build-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      api_tag: ${{ steps.primary-api.outputs.tag }}
+      operator_tag: ${{ steps.primary-operator.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to Quay.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_ROBOT_TOKEN }}
+
+      - name: Extract metadata (API)
+        id: meta-api
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ${{ env.API_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+
+      - name: Extract metadata (Operator)
+        id: meta-operator
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ${{ env.OPERATOR_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+
+      - name: Resolve primary tag (API)
+        id: primary-api
+        env:
+          TAGS: ${{ steps.meta-api.outputs.tags }}
+        run: echo "tag=$(echo "$TAGS" | head -n1 | cut -d: -f2-)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve primary tag (Operator)
+        id: primary-operator
+        env:
+          TAGS: ${{ steps.meta-operator.outputs.tags }}
+        run: echo "tag=$(echo "$TAGS" | head -n1 | cut -d: -f2-)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push API
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./Containerfile.api
+          target: api
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta-api.outputs.tags }}
+          labels: ${{ steps.meta-api.outputs.labels }}
+          cache-from: type=gha,scope=go-api
+          cache-to: type=gha,mode=max,scope=go-api
+          provenance: false
+
+      - name: Build and push Operator
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./Containerfile.api
+          target: operator
+          platforms: linux/amd64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta-operator.outputs.tags }}
+          labels: ${{ steps.meta-operator.outputs.labels }}
+          cache-from: type=gha,scope=go-operator
+          cache-to: type=gha,mode=max,scope=go-operator
+          provenance: false
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [build-ui, build-go]
+    if: github.event_name != 'pull_request'
+    env:
+      UI_TAG: ${{ needs.build-ui.outputs.primary_tag }}
+      API_TAG: ${{ needs.build-go.outputs.api_tag }}
+      OPERATOR_TAG: ${{ needs.build-go.outputs.operator_tag }}
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to Quay.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_ROBOT_TOKEN }}
+
+      # Tags come from the build jobs' metadata outputs, so the inspected ref
+      # always matches exactly what was pushed — no reconstruction from ref_name.
+      - name: Verify images exist in Quay
+        run: |
+          set -euo pipefail
+          for ref in "${UI_IMAGE}:${UI_TAG}" "${API_IMAGE}:${API_TAG}" "${OPERATOR_IMAGE}:${OPERATOR_TAG}"; do
+            echo "Inspecting ${ref}"
+            docker buildx imagetools inspect "$ref" > /dev/null
+            echo "  OK"
+          done
+          echo "All three images verified in Quay at $(date -u +%Y-%m-%dT%H:%M:%SZ)"

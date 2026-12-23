@@ -15,7 +15,8 @@ npm-debug.log*
 .env.local
 test-results/
 coverage/
-schemas/*.json
-!schemas/README.md
-go.sum
+coverage.out
+coverage.html
+# schemas/*.json are vendored build inputs — schemas/embed.go //go:embed *.json
+# requires them at compile time; refresh with `make fetch-schemas`
 bin/

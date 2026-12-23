@@ -1,6 +1,9 @@
 // Mirrors open-factory-spec v0.2.0 factory.yaml + derived types for UI.
 
-export type FactoryPhase = 'Pending' | 'Validating' | 'Ready' | 'Failed'
+export type FactoryPhase = 'Pending' | 'Validating' | 'Planned' | 'Building' | 'Gating' | 'Ready' | 'Failed'
+export type GuardPolicy = 'strict' | 'relaxed' | 'off'
+export interface FactoryIntentSpec { uuid?: string; dirName?: string; scope?: string; repos?: string[] }
+export interface SensorSpec { stage: string; sensor: string; blocking?: boolean }
 
 export interface FactoryCondition {
   type: 'Valid' | 'Ready' | 'Degraded'
@@ -24,6 +27,13 @@ export interface FactorySummary {
 export interface Factory extends FactorySummary {
   spec: {
     displayName?: string
+    description?: string
+    space?: string
+    intent?: FactoryIntentSpec
+    guardPolicy?: GuardPolicy
+    rules?: string[]
+    sensors?: SensorSpec[]
+    knowledgeConfigMapRef?: { name: string; namespace?: string; key?: string }
     source: {
       inline?: { files: Record<string, string> }
       configMapRef?: { name: string; namespace?: string; key?: string }
@@ -38,6 +48,9 @@ export interface Factory extends FactorySummary {
     components: FactorySummary['components']
     blueprintGraph?: FactoryGraph
     validationErrors: ValidationError[]
+    space?: string
+    intent?: { uuid?: string; dirName?: string; scope?: string }
+    verificationGates?: { gate1?: { state?: string }; gate2?: { state?: string }; gate3?: { state?: string } }
   }
 }
 
@@ -86,6 +99,8 @@ export interface BlueprintStage {
   to: string | { stage: string; when: string }[]
   displayName?: string
   description?: string
+  // spec-compliant ^x- extension: aidlc 5-phase grouping (init/idea/inception/construction/operation)
+  'x-phase'?: string
   // nested scope
   start?: { to: string | { stage: string; when: string }[] }
   stages?: Record<string, BlueprintStage>
