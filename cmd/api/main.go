@@ -126,13 +126,13 @@ func handleList(c ctrlclient.Client) http.HandlerFunc {
 			return
 		}
 		type summary struct {
-			Name              string      `json:"name"`
-			DisplayName       string      `json:"displayName,omitempty"`
-			Phase             string      `json:"phase"`
-			Conditions        interface{} `json:"conditions"`
-			Components        interface{} `json:"components"`
-			CreationTimestamp metav1.Time `json:"creationTimestamp"`
-			UID               string      `json:"uid"`
+			Name              string                       `json:"name"`
+			DisplayName       string                       `json:"displayName,omitempty"`
+			Phase             factoryv1alpha1.FactoryPhase `json:"phase"`
+			Conditions        interface{}                  `json:"conditions"`
+			Components        interface{}                  `json:"components"`
+			CreationTimestamp metav1.Time                  `json:"creationTimestamp"`
+			UID               string                       `json:"uid"`
 		}
 		items := make([]summary, 0, len(list.Items))
 		for _, f := range list.Items {

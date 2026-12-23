@@ -53,7 +53,7 @@ spec:
                       type: array
                       items: { type: string }
                 pvc: { type: string }
-                guardPolicy: { type: string, enum: [strict, relaxed, off] }
+                guardPolicy: { type: string, enum: [strict, relaxed, "off"] }
             status:
               type: object
               properties:
@@ -65,7 +65,7 @@ spec:
                     type: object
                     properties:
                       type: { type: string }
-                      status: { type: string, enum: [True, False, Unknown] }
+                      status: { type: string, enum: ["True", "False", "Unknown"] }
                       reason: { type: string }
                       message: { type: string }
                       lastTransitionTime: { type: string, format: date-time }

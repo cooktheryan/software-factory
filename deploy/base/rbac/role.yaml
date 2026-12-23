@@ -59,6 +59,9 @@ rules:
   - apiGroups: [""]
     resources: [events, configmaps]
     verbs: [create, patch, get, list, watch]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, watch, create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

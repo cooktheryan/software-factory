@@ -10,9 +10,11 @@ import (
 )
 
 var (
-	compiledFactory    *jsonschema.Schema
-	compiledWorker     *jsonschema.Schema
-	compiledRunner     *jsonschema.Schema
+	compiledFactory *jsonschema.Schema
+	compiledWorker  *jsonschema.Schema
+	compiledRunner  *jsonschema.Schema
+	// automation/webhook validators are compiled alongside the others —
+	// their document kinds are validated by ValidateTree.
 	compiledAutomation *jsonschema.Schema
 	compiledWebhook    *jsonschema.Schema
 
@@ -24,11 +26,22 @@ var (
 
 func init() {
 	compiler := jsonschema.NewCompiler()
+	// Optional schemas may be absent from a minimal checkout; required ones
+	// must exist — a missing required schema is recorded as a problem so
+	// ValidateTree reports it instead of silently skipping schema validation.
+	required := map[string]bool{
+		"common.schema.json": true, "factory.schema.json": true, "worker.schema.json": true,
+		"runner.schema.json": true, "automation.schema.json": true, "webhook.schema.json": true,
+		"import.schema.json": true,
+	}
 	// Register all schemas by their filename as resource name — matches $ref: "common.schema.json#/$defs/..."
 	for _, name := range []string{"common.schema.json", "factory.schema.json", "worker.schema.json", "runner.schema.json", "automation.schema.json", "webhook.schema.json", "import.schema.json", "scorer.schema.json", "benchmark.schema.json"} {
 		data, err := schemas.FS.ReadFile(name)
 		if err != nil {
-			continue // benchmark/scorer may not exist in minimal checkout — skip
+			if required[name] {
+				schemaCompileProblems = append(schemaCompileProblems, fmt.Sprintf("%s: missing from embedded schemas (run make fetch-schemas): %v", name, err))
+			}
+			continue
 		}
 		var doc any
 		if err := json.Unmarshal(data, &doc); err != nil {
@@ -66,7 +79,24 @@ func validateWithSchema(schema *jsonschema.Schema, data any) []ValidationError {
 	if schema == nil {
 		return nil
 	}
-	if err := schema.Validate(data); err == nil {
+	// YAML-decoded values carry Go-native types (int, time.Time, …).
+	// Normalize via a JSON round-trip so the validator sees exactly the
+	// JSON-compatible types the browser-side Ajv validator sees — parity.
+	// If the document can't be encoded to JSON at all (e.g. mapping keys
+	// YAML decoded to non-strings), report it instead of validating raw
+	// Go values that don't match JSON Schema semantics.
+	normalized := data
+	if b, err := json.Marshal(data); err == nil {
+		var v any
+		if err := json.Unmarshal(b, &v); err == nil {
+			normalized = v
+		} else {
+			return []ValidationError{{Path: "", Message: fmt.Sprintf("document contains values not representable as JSON: %v", err), SchemaRef: "schema"}}
+		}
+	} else {
+		return []ValidationError{{Path: "", Message: fmt.Sprintf("document contains values not representable as JSON: %v", err), SchemaRef: "schema"}}
+	}
+	if err := schema.Validate(normalized); err == nil {
 		return nil
 	} else {
 		// jsonschema returns *jsonschema.ValidationError with a cause tree
@@ -100,7 +130,10 @@ func collectSchemaErrors(ve *jsonschema.ValidationError, basePath string, out *[
 		*out = append(*out, ValidationError{Path: fullPath, Message: ve.Error(), SchemaRef: schemaRef})
 		return
 	}
+	// Cause InstanceLocations are absolute (rooted at the document), not
+	// relative to the parent — recursing with the accumulated prefix would
+	// duplicate path segments.
 	for _, c := range ve.Causes {
-		collectSchemaErrors(c, fullPath, out)
+		collectSchemaErrors(c, "", out)
 	}
 }

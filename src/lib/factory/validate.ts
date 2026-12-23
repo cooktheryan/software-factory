@@ -17,19 +17,38 @@ let ajv: InstanceType<typeof Ajv2020> | null = null
 let validateFactoryFn: ((data: unknown) => boolean) | null = null
 let validateWorkerFn: ((data: unknown) => boolean) | null = null
 let validateRunnerFn: ((data: unknown) => boolean) | null = null
+let validateAutomationFn: ((data: unknown) => boolean) | null = null
+let validateWebhookFn: ((data: unknown) => boolean) | null = null
 
 function getAjv(): InstanceType<typeof Ajv2020> {
-  if (ajv) return ajv
-  ajv = new Ajv2020({ allErrors: true, strict: false, verbose: true })
-  addFormats(ajv)
+  // Guard on the compiled validators, not the ajv instance: if a schema
+  // failed to parse/compile, the next call must retry initialization.
+  if (
+    ajv &&
+    validateFactoryFn &&
+    validateWorkerFn &&
+    validateRunnerFn &&
+    validateAutomationFn &&
+    validateWebhookFn
+  )
+    return ajv
+  // Build on a fresh local instance and publish the globals only after every
+  // schema parses and compiles — a mid-init throw must not leave a partially
+  // populated Ajv that rejects duplicate schema IDs on retry.
+  const instance = new Ajv2020({ allErrors: true, strict: false, verbose: true })
+  addFormats(instance)
   // Register shared defs first so $ref: "common.schema.json#/$defs/..." resolves
   const commonSchema = JSON.parse(commonSchemaRaw as unknown as string)
-  ajv.addSchema(commonSchema, 'common.schema.json')
+  // Assign the fallback $id BEFORE registering — Ajv derives the base URI
+  // from $id at addSchema time, so a late assignment leaves relative $refs
+  // in other schemas unresolvable.
+  if (!commonSchema.$id) commonSchema.$id = 'common.schema.json'
+  instance.addSchema(commonSchema, 'common.schema.json')
   // common.schema.json refs import.schema.json ($defs/source, sourcePath) —
   // register it before compiling, or every compile fails on unresolved refs.
   const importSchema = JSON.parse(importSchemaRaw as unknown as string)
   if (!importSchema.$id) importSchema.$id = 'import.schema.json'
-  ajv.addSchema(importSchema, 'import.schema.json')
+  instance.addSchema(importSchema, 'import.schema.json')
   const factorySchema = JSON.parse(factorySchemaRaw as unknown as string)
   const workerSchema = JSON.parse(workerSchemaRaw as unknown as string)
   const runnerSchema = JSON.parse(runnerSchemaRaw as unknown as string)
@@ -41,19 +60,18 @@ function getAjv(): InstanceType<typeof Ajv2020> {
   if (!runnerSchema.$id) runnerSchema.$id = 'runner.schema.json'
   if (!automationSchema.$id) automationSchema.$id = 'automation.schema.json'
   if (!webhookSchema.$id) webhookSchema.$id = 'webhook.schema.json'
-  if (!commonSchema.$id) commonSchema.$id = 'common.schema.json'
-  validateFactoryFn = ajv.compile(factorySchema)
-  validateWorkerFn = ajv.compile(workerSchema)
-  validateRunnerFn = ajv.compile(runnerSchema)
-  // Compile automation/webhook for future use (warm cache) — best effort:
-  // a broken optional schema must not disable factory/worker/runner validation.
-  try {
-    ajv.compile(automationSchema)
-    ajv.compile(webhookSchema)
-  } catch {
-    // optional schemas only — skip
-  }
-  return ajv
+  const factoryFn = instance.compile(factorySchema)
+  const workerFn = instance.compile(workerSchema)
+  const runnerFn = instance.compile(runnerSchema)
+  const automationFn = instance.compile(automationSchema)
+  const webhookFn = instance.compile(webhookSchema)
+  ajv = instance
+  validateFactoryFn = factoryFn
+  validateWorkerFn = workerFn
+  validateRunnerFn = runnerFn
+  validateAutomationFn = automationFn
+  validateWebhookFn = webhookFn
+  return instance
 }
 
 function ajvErrorsToValidationErrors(
@@ -99,9 +117,33 @@ export function validateFactoryTree(files: Record<string, string>): {
   spec?: FactorySpec
 } {
   const errors: ValidationError[] = []
+  // File paths must stay inside the factory tree — reject absolute paths
+  // and traversal segments up front (paths come from user-supplied inline
+  // specs). Segment-based: "foo..bar" is a legal name, ".." is not
+  // (mirrors Go).
+  for (const p of Object.keys(files)) {
+    const bad =
+      p.startsWith('/') ||
+      p.split('/').some((seg) => seg === '.' || seg === '..')
+    if (bad) {
+      errors.push({
+        path: p,
+        message: 'file path must be relative and must not contain "." or ".." segments',
+      })
+    }
+  }
+  if (files['factory.yaml'] && files['factory.yml']) {
+    errors.push({
+      path: 'factory.yaml',
+      message: 'both factory.yaml and factory.yml present — exactly one factory manifest allowed',
+    })
+    return { valid: false, errors }
+  }
   const raw = files['factory.yaml'] ?? files['factory.yml']
-  const fileKey = files['factory.yaml'] ? 'factory.yaml' : 'factory.yml'
-  if (!raw) {
+  const fileKey = files['factory.yaml'] !== undefined ? 'factory.yaml' : 'factory.yml'
+  // Key presence, not truthiness: an empty manifest must report parse/root
+  // errors, not "missing" (parity with Go).
+  if (raw === undefined) {
     errors.push({ path: 'factory.yaml', message: 'Missing factory.yaml (required at factory root)' })
     return { valid: false, errors }
   }
@@ -151,8 +193,36 @@ export function validateFactoryTree(files: Record<string, string>): {
         if (parsed == null) {
           // Empty/null runner documents must not silently pass (parity with Go).
           errors.push({ path: p, message: 'runner file must contain a mapping document, not empty' })
+        } else if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+          // Explicit root-shape error: scalar/array roots must be reported
+          // even when the schema is unavailable (parity with Go).
+          errors.push({ path: p, message: 'runner file must contain a mapping document at root' })
         } else if (validateRunnerFn && !validateRunnerFn(parsed)) {
           const ajvErrs = (validateRunnerFn as unknown as { errors: InstanceType<typeof Ajv2020>['errors'] }).errors ?? []
+          errors.push(...ajvErrorsToValidationErrors(ajvErrs as NonNullable<typeof ajvErrs>, p))
+        }
+      } catch (e) {
+        errors.push({ path: p, message: `YAML parse error: ${(e as Error).message}` })
+      }
+    } else if (p.startsWith('automations/') && p.endsWith('/automation.md')) {
+      const { frontmatter, error } = parseFrontmatterRaw(content)
+      if (error) {
+        errors.push({ path: p, message: error })
+      } else if (frontmatter && validateAutomationFn && !validateAutomationFn(frontmatter)) {
+        const ajvErrs = (validateAutomationFn as unknown as { errors: InstanceType<typeof Ajv2020>['errors'] }).errors ?? []
+        errors.push(...ajvErrorsToValidationErrors(ajvErrs as NonNullable<typeof ajvErrs>, p))
+      }
+    } else if (p.startsWith('webhooks/') && (p.endsWith('.yaml') || p.endsWith('.yml'))) {
+      try {
+        const parsed = yamlLib.load(content) as unknown
+        if (parsed == null) {
+          errors.push({ path: p, message: 'webhook file must contain a mapping document, not empty' })
+        } else if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+          // Explicit root-shape error: scalar/array roots must be reported
+          // even when the schema is unavailable (parity with Go/runner).
+          errors.push({ path: p, message: 'webhook file must contain a mapping document at root' })
+        } else if (validateWebhookFn && !validateWebhookFn(parsed)) {
+          const ajvErrs = (validateWebhookFn as unknown as { errors: InstanceType<typeof Ajv2020>['errors'] }).errors ?? []
           errors.push(...ajvErrorsToValidationErrors(ajvErrs as NonNullable<typeof ajvErrs>, p))
         }
       } catch (e) {

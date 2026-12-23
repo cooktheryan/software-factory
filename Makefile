@@ -2,13 +2,7 @@
 
 fetch-schemas:
 	mkdir -p schemas
-	curl -fsSL https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas/factory.schema.json -o schemas/factory.schema.json
-	curl -fsSL https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas/worker.schema.json -o schemas/worker.schema.json
-	curl -fsSL https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas/runner.schema.json -o schemas/runner.schema.json
-	curl -fsSL https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas/automation.schema.json -o schemas/automation.schema.json
-	curl -fsSL https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas/webhook.schema.json -o schemas/webhook.schema.json
-	curl -fsSL https://raw.githubusercontent.com/warpdotdev/open-factory-spec/main/schemas/common.schema.json -o schemas/common.schema.json
-	echo "schemas fetched"
+	node scripts/fetch-schemas.mjs
 
 build:
 	npm run build
@@ -60,13 +54,14 @@ check-patch-coverage:
 	    NEXT=$$(echo "$$FUNCS" | awk -v s="$$MAIN_START" '$$1+0 > s+0 { print $$1; exit }'); \
 	    if [ -n "$$NEXT" ]; then MAIN_END=$$((NEXT - 1)); fi; \
 	  fi; \
-	  COV=$$(awk -v f="$$f" -v m="$${MAIN_START:-0}" -v e="$$MAIN_END" ' \
+	  if ! grep -q 'func ' "$$f"; then COV=100; else COV=$$(awk -v f="$$f" -v m="$${MAIN_START:-0}" -v e="$$MAIN_END" ' \
 	    { idx = index($$1, ":"); if (idx == 0) next; file = substr($$1, 1, idx-1); \
 	      range = substr($$1, idx+1); split(range, pos, "."); \
 	      if (m > 0 && pos[1]+0 >= m+0 && pos[1]+0 <= e+0) next; \
 	      if (length(file) >= length(f) && substr(file, length(file)-length(f)+1) == f) { \
-	        total += $$2; if ($$3+0 > 0) covered += $$2 } } \
-	    END { if (total > 0) printf "%.0f", 100*covered/total; else print "0" }' coverage.out); \
+	        seen=1; total += $$2; if ($$3+0 > 0) covered += $$2 } } \
+	    END { if (total > 0) printf "%.0f", 100*covered/total; else if (seen) printf "100"; else printf "-1" }' coverage.out); fi; \
+	  if [ "$$COV" = "-1" ]; then echo "⚠  $$f has no coverage profile entries — refusing to guess"; FAIL=1; continue; fi; \
 	  printf "%-50s %s%%\n" "$$f" "$$COV"; \
 	  if [ "$$COV" -lt 75 ]; then echo "⚠  $$f is below the 75% floor"; FAIL=1; fi; \
 	done; \

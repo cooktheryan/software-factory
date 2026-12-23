@@ -53,7 +53,7 @@ func TestFactoryDeepCopyIsolatesNestedFields(t *testing.T) {
 			Sensors: []SensorConfig{{Stage: "implement", Sensor: "lint", Blocking: true}},
 		},
 		Status: FactoryStatus{
-			Phase: string(FactoryPhaseReady),
+			Phase: FactoryPhaseReady,
 			VerificationGates: &VerificationGates{
 				Gate1: GateStatus{State: "passed", Reason: "ok", Checked: "2026-12-23T00:00:00Z"},
 				Gate2: GateStatus{State: "passed", Reason: "ok", Checked: "2026-12-23T00:00:00Z"},

@@ -20,6 +20,9 @@ var (
 )
 
 func addKnownTypes(s *runtime.Scheme) error {
+	// Both Factory and FactoryRun (with their List variants) are registered
+	// here — the operator's manager scheme uses AddToScheme, and
+	// TestAddToSchemeRegistersAllTypes guards the full set.
 	s.AddKnownTypes(SchemeGroupVersion, &Factory{}, &FactoryList{}, &FactoryRun{}, &FactoryRunList{})
 	metav1.AddToGroupVersion(s, SchemeGroupVersion)
 	return nil
@@ -105,7 +108,7 @@ const (
 type FactoryStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// +kubebuilder:validation:Enum=Pending;Validating;Planned;Building;Gating;Ready;Failed
-	Phase              string             `json:"phase,omitempty"`
+	Phase              FactoryPhase       `json:"phase,omitempty"`
 	ObservedGeneration int64              `json:"observedGeneration,omitempty"`
 	FactoryHash        string             `json:"factoryHash,omitempty"`
 	Components         Components         `json:"components,omitempty"`
