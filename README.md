@@ -60,6 +60,59 @@ UI **Import Factory** supports:
 └──────────────────────────────────────────────────────────────────┘
 ```
 
+## Using the Software Factory
+
+Once deployed, open the Route URL printed by `deploy/deploy.sh` (or `oc get route software-factory -n software-factory -o jsonpath='{.spec.host}'`). The UI is an OpenShift-console-style SPA with a dark sidebar: **Workloads → Factories** is the main entry point.
+
+### 1. Import a factory
+
+1. Click **Factories** in the sidebar, then **Import Factory** (also on the empty state).
+2. Choose a mode:
+   - **Upload** — drag-and-drop `factory.yaml` plus any companion files (`workers/<name>/worker.md`, `runners/<name>.yaml`, `stages/<name>.md`, `automations/<name>/automation.md`, `webhooks/<name>.yaml`). A zip of the tree works too.
+   - **Paste** — paste `factory.yaml` into the editor and add companion files to the file map.
+   - **Git** — URL + ref + path (coming soon, disabled).
+3. The client validates every file against the Open Factory Spec JSON Schemas (AJV) plus SPEC §5 invariants: exactly one `foreman` worker, runner references resolve, the blueprint is acyclic with all stages reachable, and `workerDefaults`/`agentDefaults`/`extends` are mutually exclusive.
+4. Review the **preview**: the Blueprint DAG (nodes, conditional edges, gate diamonds) plus component counts and any validation errors.
+5. **Create** posts the tree to the API, which re-validates server-side and writes a `Factory` CR. You land on the factory's detail page.
+
+A ready-made example lives in [`examples/triage-prioritize/`](examples/triage-prioritize/) — upload those files to get a triage → prioritize → implement → handoff factory with one human gate.
+
+### 2. Browse factories
+
+- **Factory list** — name, display name, phase label (Ready/Pending/Failed), worker/runner/stage counts, age. Search by name, filter by phase, paginate, or bulk-delete.
+- **Overview tab** — Details (API address, Factory ID, source), Status conditions (Valid/Ready with reasons), Components inventory, and an Activity placeholder (runs are post-MVP).
+- **Blueprint tab** — the stage DAG. Solid edges are unconditional; dashed edges carry a `when` condition (hover for the tooltip). Gate diamonds mark stages with human approval (`prompt` + `outputs`). Click any stage to open the drawer: worker, prompt (inline or `file:` reference), inputs/outputs, gates, and outgoing edges. **View YAML** toggles the raw blueprint subtree.
+- **Workers / Runners / Automations / Webhooks tabs** — tables with click-through drawers. Workers render their Markdown body; runners show platform badges (linux/mac/windows) and `instanceShape`; webhooks show `authMode`.
+- **YAML tab** — Monaco editor over the reconstructed file tree, one tab per file. Toggle **Edit**, make changes, **Save** patches the Factory CR and re-validates. Copy-all and download-zip are available.
+
+### 3. Verify from the cluster
+
+```sh
+oc get factories -n software-factory               # phase should be Ready
+oc get factory <name> -o jsonpath='{.status.conditions}' -n software-factory
+oc get factory <name> -o jsonpath='{.status.blueprintGraph}' -n software-factory
+```
+
+### 4. What the operator does
+
+The operator watches `Factory` CRs, parses `spec.source.inline.files`, validates the tree against the embedded schemas, derives `status.blueprintGraph` (nodes + edges + gate overlays), and writes `status.conditions` (`Valid`, `Ready`). Invalid factories stay readable in the UI but show `Valid=False` with the offending paths.
+
+### API
+
+Same-origin under `/api` (no K8s token in the browser):
+
+```
+GET    /api/v1/health
+GET    /api/v1/factories
+POST   /api/v1/factories          {name, displayName?, files}
+GET    /api/v1/factories/:name
+PUT    /api/v1/factories/:name    {files}
+DELETE /api/v1/factories/:name
+POST   /api/v1/validate           {files}
+GET    /api/v1/factories/:name/graph
+GET    /api/v1/factories/:name/yaml
+```
+
 ## Docs
 
 - `specs/001-factory-mvp/brainstorm.md` — full brainstorm (Pipelines UX, CRD design, phased plan)

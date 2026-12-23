@@ -64,7 +64,7 @@ jobs:
         env:
           TAGS: "${{ steps.meta-ui.outputs.tags }}"
         run: |
-          echo "tag=$(echo \"$TAGS\" | head -n1 | cut -d':' -f2-)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(echo \"$TAGS\" | head -n1 | awk '{print $1}' | cut -sd':' -f2-)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push UI
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -128,14 +128,14 @@ jobs:
         env:
           TAGS: "${{ steps.meta-api.outputs.tags }}"
         run: |
-          echo "tag=$(echo \"$TAGS\" | head -n1 | cut -d':' -f2-)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(echo \"$TAGS\" | head -n1 | awk '{print $1}' | cut -sd':' -f2-)" >> "$GITHUB_OUTPUT"
 
       - name: Resolve primary tag (Operator)
         id: primary-operator
         env:
           TAGS: "${{ steps.meta-operator.outputs.tags }}"
         run: |
-          echo "tag=$(echo \"$TAGS\" | head -n1 | cut -d':' -f2-)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(echo \"$TAGS\" | head -n1 | awk '{print $1}' | cut -sd':' -f2-)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push API
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
