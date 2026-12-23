@@ -24,5 +24,11 @@ spec:
     # namespaceSelector never matches the kubernetes service VIP — ipBlock
     # entries derived from the live cluster are required.
     - to:
+        - podSelector: {}
+      ports: [{ port: 8080 }]
+    - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: openshift-dns } }
-      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+      # OVN-Kubernetes evaluates egress policy post-DNAT, including port
+      # translation: the dns-default service port 53 targets container port
+      # 5353, so both must be allowed.
+      ports: [{ port: 53, protocol: UDP }, { port: 5353, protocol: UDP }, { port: 53, protocol: TCP }, { port: 5353, protocol: TCP }]

@@ -29,15 +29,17 @@ echo "Deploying software-factory to namespace $NS ..."
 oc apply -f "$BASE/namespace.yaml" --dry-run=client -o yaml | oc apply -f -
 oc project "$NS" >/dev/null 2>&1 || true
 
-# Egress to the Kubernetes API: OVN-Kubernetes applies egress policy to
-# DNAT'd destinations, so a namespaceSelector never matches the service
-# VIP. Derive the kubernetes service VIP and API endpoint IPs from the
-# cluster and fail fast if either can't be resolved. Applied BEFORE the
-# kustomize so pods never run with egress isolation but no API allow.
+# Egress to the Kubernetes API and cluster DNS: OVN-Kubernetes applies
+# egress policy to DNAT'd destinations (service VIPs), which no
+# namespaceSelector can match. Derive the kubernetes service VIP, DNS
+# service VIP, service network, and API endpoint IPs from the cluster and
+# fail fast if any can't be resolved. Applied BEFORE the kustomize so pods
+# never run with egress isolation but no API/DNS allow rules.
 K8S_VIP=$(oc get svc kubernetes -n default -o jsonpath='{.spec.clusterIP}') || { echo "ERROR: could not get kubernetes service VIP" >&2; exit 1; }
+DNS_VIP=$(oc get svc dns-default -n openshift-dns -o jsonpath='{.spec.clusterIP}') || { echo "ERROR: could not get cluster DNS service VIP" >&2; exit 1; }
 SERVICE_NET=$(oc get network.config.openshift.io cluster -o jsonpath='{.spec.serviceNetwork[0]}') || { echo "ERROR: could not get cluster service network (OpenShift required)" >&2; exit 1; }
-if [[ ! "$K8S_VIP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$SERVICE_NET" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]]; then
-  echo "ERROR: could not resolve cluster networks (VIP='$K8S_VIP' serviceNetwork='$SERVICE_NET')" >&2
+if [[ ! "$K8S_VIP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$DNS_VIP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ ! "$SERVICE_NET" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]]; then
+  echo "ERROR: could not resolve cluster networks (VIP='$K8S_VIP' DNS='$DNS_VIP' serviceNetwork='$SERVICE_NET')" >&2
   exit 1
 fi
 ENDPOINTS=$(oc get endpoints kubernetes -n default -o jsonpath='{.subsets[*].addresses[*].ip}') || { echo "ERROR: could not get Kubernetes API endpoints" >&2; exit 1; }
@@ -74,6 +76,9 @@ spec:
         - ipBlock: { cidr: ${K8S_VIP}/32 }
         - ipBlock: { cidr: $SERVICE_NET }
 ${API_BLOCKS}      ports: [{ port: 6443 }, { port: 443 }]
+    - to:
+        - ipBlock: { cidr: ${DNS_VIP}/32 }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
 EOF
 
 oc apply -k "$BASE"

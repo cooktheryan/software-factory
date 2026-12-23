@@ -120,8 +120,12 @@ func handleValidate(w http.ResponseWriter, r *http.Request) {
 
 func handleList(c ctrlclient.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		ns := os.Getenv("POD_NAMESPACE")
+		if ns == "" {
+			ns = "software-factory"
+		}
 		var list factoryv1alpha1.FactoryList
-		if err := c.List(r.Context(), &list, &ctrlclient.ListOptions{Namespace: ""}); err != nil {
+		if err := c.List(r.Context(), &list, &ctrlclient.ListOptions{Namespace: ns}); err != nil {
 			http.Error(w, err.Error(), 500)
 			return
 		}
