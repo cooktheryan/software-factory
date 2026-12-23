@@ -1,3 +1,10 @@
+# NOTE: this policy intentionally omits Kubernetes API egress. The required
+# ipBlock rules are derived from the live cluster (service VIP + API
+# endpoint IPs) and are rendered by deploy.sh as the
+# software-factory-egress-api policy, applied together with this file in a
+# single `oc apply` before any workloads are created. Standalone
+# `oc apply -k deploy/base` is NOT supported — always deploy via
+# deploy/deploy.sh, which fails closed if the cluster lookups fail.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -12,10 +19,10 @@ spec:
         - podSelector: {}
       ports: [{ port: 8080 }]
   egress:
-    - to: [{ namespaceSelector: {} }]
-      ports: [{ port: 6443 }, { port: 443 }]
-    - to: [{ namespaceSelector: {} }]
-      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    # Kubernetes API egress is rendered by deploy.sh (egress-api policy):
+    # OVN-Kubernetes applies egress policy to DNAT'd destinations, so a
+    # namespaceSelector never matches the kubernetes service VIP — ipBlock
+    # entries derived from the live cluster are required.
     - to:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: openshift-dns } }
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]

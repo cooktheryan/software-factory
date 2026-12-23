@@ -12,17 +12,29 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      # No fsGroup needed: emptyDir volumes default to 0777, so UID 1001 can
+      # write /run/nginx.pid, /var/log/nginx, and /var/lib/nginx/tmp —
+      # verified against the running UBI9 nginx-126 pod (error.log and pid
+      # both written). fsGroup would also conflict with restricted-v2 SCC
+      # MustRunAs ranges on OpenShift.
       serviceAccountName: software-factory-ui
 
       containers:
         - name: ui
           image: quay.io/rcook/software-factory:latest
           ports: [{ containerPort: 8080 }]
-          volumeMounts: [{ name: nginx-conf, mountPath: /etc/nginx/conf.d/default.conf, subPath: nginx.conf }]
+          volumeMounts:
+            - { name: nginx-conf, mountPath: /opt/app-root/etc/nginx.default.d/default.conf, subPath: default.conf }
+            - { name: nginx-tmp, mountPath: /var/lib/nginx/tmp }
+            - { name: nginx-logs, mountPath: /var/log/nginx }
+            - { name: nginx-run, mountPath: /run }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
           readinessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 20 }
           resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 256Mi } }
       volumes:
         - name: nginx-conf
-          configMap: { name: software-factory-nginx, items: [{ key: nginx.conf, path: nginx.conf }] }
+          configMap: { name: software-factory-nginx, items: [{ key: default.conf, path: default.conf }] }
+        - { name: nginx-tmp, emptyDir: {} }
+        - { name: nginx-logs, emptyDir: {} }
+        - { name: nginx-run, emptyDir: {} }

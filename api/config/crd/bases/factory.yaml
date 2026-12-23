@@ -39,7 +39,6 @@ spec:
           properties:
             apiVersion: { type: string }
             kind: { type: string }
-            metadata: { type: object }
             spec:
               type: object
               required: [source]
@@ -55,7 +54,6 @@ spec:
                         files:
                           type: object
                           additionalProperties: { type: string }
-                          x-kubernetes-preserve-unknown-fields: false
                       required: [files]
                     configMapRef:
                       type: object
@@ -97,6 +95,7 @@ spec:
                     key: { type: string }
                   required: [name]
                 factorySpec:
+                  type: object
                   x-kubernetes-preserve-unknown-fields: true
             status:
               type: object

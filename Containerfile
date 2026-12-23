@@ -18,8 +18,13 @@ LABEL name="software-factory" \
       summary="Software Factory UI" \
       description="PatternFly 6 UI for Open Factory Spec factories with Pipeline DAG visualization." \
       vendor="Red Hat"
-COPY --from=build --chown=1001:0 /app/dist /usr/share/nginx/html
-RUN mkdir -p /etc/nginx/ca && chmod -R a+rX /usr/share/nginx/html
+# UBI9 nginx-126's baked default server serves /opt/app-root/src (its
+# main config never includes /etc/nginx/conf.d). Location config is
+# mounted at /opt/app-root/etc/nginx.default.d/ via ConfigMap.
+COPY --from=build --chown=1001:0 /app/dist /opt/app-root/src
+# Guard: the UBI9 nginx-126 baked default server (root /opt/app-root/src,
+# verified against the image's /etc/nginx/nginx.conf) must have the SPA.
+RUN test -f /opt/app-root/src/index.html && chmod -R a+rX /opt/app-root/src
 USER 1001
 EXPOSE 8080
 # nginx config is provided via ConfigMap in deploy/base/configmap-nginx.yaml
