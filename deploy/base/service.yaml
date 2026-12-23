@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: software-factory-ui
+  namespace: software-factory
+  labels: { app: software-factory-ui }
+spec:
+  ports: [{ name: http, port: 8080, targetPort: 8080 }]
+  selector: { app: software-factory-ui }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: software-factory-api
+  namespace: software-factory
+  labels: { app: software-factory-api }
+spec:
+  ports: [{ name: http, port: 8080, targetPort: 8080 }]
+  selector: { app: software-factory-api }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: software-factory-operator
+  namespace: software-factory
+  labels: { app: software-factory-operator }
+spec:
+  ports: [{ name: metrics, port: 8080, targetPort: 8080 }]
+  selector: { app: software-factory-operator }

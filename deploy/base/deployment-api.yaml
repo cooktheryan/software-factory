@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: software-factory-api
+  namespace: software-factory
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: software-factory-api } }
+  template:
+    metadata: { labels: { app: software-factory-api } }
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: software-factory-api
+
+      containers:
+        - name: api
+          image: quay.io/rcook/software-factory-api:latest
+          args: ["--addr", ":8080"]
+          ports: [{ containerPort: 8080 }]
+          env: [{ name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+          readinessProbe: { httpGet: { path: /api/v1/health, port: 8080 }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /api/v1/health, port: 8080 }, periodSeconds: 20 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 256Mi } }

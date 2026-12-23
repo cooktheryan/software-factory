@@ -1,0 +1,6 @@
+{
+  "plugins": ["typescript", "react"],
+  "rules": {
+    "typescript/no-unused-vars": "warn"
+  }
+}

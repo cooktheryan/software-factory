@@ -1,0 +1,17 @@
+# syntax=docker/dockerfile:1
+ARG GO_IMAGE=registry.access.redhat.com/ubi9/go-toolset:1.23@sha256:deadbeef00000000000000000000000000000000000000000000000000000000
+# pinned digest should be refreshed via `podman search` in deploy phase; using floating for scaffold
+FROM registry.access.redhat.com/ubi9/go-toolset:1.23 AS build
+USER 0
+WORKDIR /opt/app-root/src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN go build -o /tmp/api ./cmd/api && go build -o /tmp/operator ./cmd/operator
+
+FROM registry.access.redhat.com/ubi9/ubi-micro:9.5
+COPY --from=build /tmp/api /usr/local/bin/api
+COPY --from=build /tmp/operator /usr/local/bin/operator
+USER 1001
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/api"]

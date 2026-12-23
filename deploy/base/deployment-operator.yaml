@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: software-factory-operator
+  namespace: software-factory
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: software-factory-operator } }
+  template:
+    metadata: { labels: { app: software-factory-operator } }
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: software-factory-operator
+
+      containers:
+        - name: operator
+          image: quay.io/rcook/software-factory-operator:latest
+          args: ["--health-probe-bind-address", ":8081"]
+          ports: [{ containerPort: 8081, name: health }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+          livenessProbe: { httpGet: { path: /healthz, port: 8081 }, periodSeconds: 10 }
+          readinessProbe: { httpGet: { path: /readyz, port: 8081 }, periodSeconds: 10 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 256Mi } }

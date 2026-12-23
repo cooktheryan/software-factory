@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: software-factory-ui
+  namespace: software-factory
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: software-factory-ui } }
+  template:
+    metadata: { labels: { app: software-factory-ui } }
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: software-factory-ui
+
+      containers:
+        - name: ui
+          image: quay.io/rcook/software-factory:latest
+          ports: [{ containerPort: 8080 }]
+          volumeMounts: [{ name: nginx-conf, mountPath: /etc/nginx/conf.d/default.conf, subPath: nginx.conf }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: [ALL] } }
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 20 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 256Mi } }
+      volumes:
+        - name: nginx-conf
+          configMap: { name: software-factory-nginx, items: [{ key: nginx.conf, path: nginx.conf }] }

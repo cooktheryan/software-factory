@@ -1,0 +1,10 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: software-factory
+  namespace: software-factory
+spec:
+  to: { kind: Service, name: software-factory-ui }
+  port: { targetPort: http }
+  tls: { termination: Edge, insecureEdgeTerminationPolicy: Redirect }
+  wildcardPolicy: None
